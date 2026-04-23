@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>TRUCKING DRIVE</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <!-- LIBRERÍAS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: Arial, sans-serif; }
+        body { background: #f4f4f4; }
+
+        /* PANEL SUPERIOR */
+        .header {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            z-index: 1000;
+            background: white;
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .logo { font-size: 20px; font-weight: bold; color: #2c3e50; margin-right: 10px; }
+        .input-group { display: flex; flex-direction: column; }
+        label { font-size: 11px; color: #666; margin-bottom: 3px;}
+        input { padding: 8px; border: 1px solid #ddd; border-radius: 5px; width: 160px; }
+
+        /* BOTONES OPCIONES */
+        .opciones {
+            display: flex;
+            background: #eee;
+            border-radius: 5px;
+            padding: 2px;
+        }
+        .btn-op {
+            padding: 8px 12px;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .btn-op.active { background: #27ae60; color: white; border-radius: 4px; }
+
+        button.calcular {
+            padding: 10px 20px;
+            background: #2c3e50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        /* PANEL LADO DERECHO */
+        .panel-info {
+            position: absolute;
+            top: 100px;
+            right: 10px;
+            z-index: 1000;
+            background: white;
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            min-width: 260px;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+        .fila { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f1f1; }
+        .valor { font-weight: bold; }
+        .peajes { color: #e74c3c; font-size: 18px; font-weight: bold; }
+
+        /* --- ESTILO DE LAS INSTRUCCIONES --- */
+        .instrucciones {
+            margin-top: 15px;
+            border-top: 2px solid #eee;
+            padding-top: 10px;
+        }
+        .instrucciones h4 {
+            color: #2c3e50;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .paso {
+            padding: 8px 5px;
+            border-bottom: 1px dashed #ddd;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .icono { font-size: 16px; width: 20px; text-align: center; }
+
+        /* MAPA */
+        #map { height: 100vh; width: 100%; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="logo">🚛 TRUCKING DRIVE</div>
+
+        <div class="input-group">
+            <label>ORIGEN</label>
+            <input type="text" id="origen" value="Monterrey, NL">
+        </div>
+
+        <div class="input-group">
+            <label>DESTINO</label>
+            <input type="text" id="destino" value="Ciudad de México">
+        </div>
+
+        <div class="input-group">
+            <label>PESO (Ton)</label>
+            <input type="number" id="peso" value="34">
+        </div>
+
+        <div class="opciones">
+            <button class="btn-op active" id="btn-auto" onclick="tipoRuta='autopista'; cambiarBtn(this)">🛣️ Autopista</button>
+            <button class="btn-op" id="btn-libre" onclick="tipoRuta='libre'; cambiarBtn(this)">🛤️ Libre</button>
+        </div>
+
+        <button class="calcular" onclick="calcularRuta()">CALCULAR RUTA</button>
+    </div>
+
+    <div class="panel-info">
+        <h4>📊 Resumen del Viaje</h4>
+        <div class="fila"><span>Distancia:</span><span id="km" class="valor">-- km</span></div>
+        <div class="fila"><span>Duración:</span><span id="tiempo" class="valor">-- h</span></div>
+        <div class="fila"><span>Combustible:</span><span id="diesel" class="valor">-- L</span></div>
+        <div class="fila"><span>Costo Peajes:</span><span id="costop" class="peajes">$ 0.00</span></div>
+        <div id="estado" style="margin-top:10px; font-size:12px; color:green;">✅ Listo</div>
+
+        <!-- 👇 AQUÍ SALDRÁN LAS INSTRUCCIONES 👇 -->
+        <div class="instrucciones" id="lista-instrucciones">
+            <h4>📋 Instrucciones de Ruta</h4>
+            <p style="font-size:12px; color:#666;">Presiona "Calcular Ruta" para ver el paso a paso...</p>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <script>
+        var map, rutaLinea, marcadorOrigen, marcadorDestino;
+        var tipoRuta = 'autopista';
+
+        // --- BASE DE DATOS DE CIUDADES ---
+        const ciudades = {
+            "monterrey": [25.6866, -100.3161],
+            "nuevo leon": [25.6866, -100.3161],
+            "ciudad de méxico": [19.4326, -99.1332],
+            "cdmx": [19.4326, -99.1332],
+            "mexico": [19.4326, -99.1332],
+            "guadalajara": [20.6597, -103.3496],
+            "jalisco": [20.6597, -103.3496],
+            "puebla": [19.0414, -98.2063],
+            "queretaro": [20.5888, -100.3899],
+            "leon": [21.1619, -101.6821],
+            "guanajuato": [21.1619, -101.6821],
+            "tijuana": [32.5149, -117.0382],
+            "juarez": [31.6907, -106.4902],
+            "chihuahua": [28.6353, -106.0889],
+            "torreon": [25.5429, -103.4362],
+            "saltillo": [25.4232, -100.9885],
+            "san luis": [22.1565, -100.9813],
+            "veracruz": [19.1738, -96.1342],
+            "oaxaca": [17.0733, -96.7256],
+            "merida": [20.9672, -89.6237],
+            "cancun": [21.1619, -86.8515],
+            "toluca": [19.2927, -99.6496],
+            "morelia": [19.7046, -101.1922]
+        };
+
+        // --- INICIALIZAR MAPA ---
+        map = L.map('map').setView([19.43, -99.13], 6);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+
+        function cambiarBtn(btn) {
+            document.querySelectorAll('.btn-op').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+        }
+
+        function obtenerCoordenadas(texto) {
+            texto = texto.toLowerCase().trim();
+            for (let clave in ciudades) {
+                if (texto.includes(clave)) return ciudades[clave];
+            }
+            return [19.4326, -99.1332]; 
+        }
+
+        // --- TRADUCTOR DE SEÑALES ---
+        const iconos = {
+            "turn sharp left": "↖️", "turn left": "⬅️", "turn slight left": "↙️",
+            "turn sharp right": "↗️", "turn right": "➡️", "turn slight right": "↘️",
+            "continue": "⬆️", "straight": "⬆️",
+            "exit roundabout": "🔄", "roundabout": "🔄",
+            "uturn": "🔁",
+            "start": "🚛", "destination reached": "🏁",
+            "arrive": "🏁"
+        };
+
+        function getIcono(texto) {
+            let t = texto.toLowerCase();
+            for(let k in iconos) {
+                if(t.includes(k)) return iconos[k];
+            }
+            return "🛣️";
+        }
+
+        // --- FUNCIÓN PRINCIPAL ---
+        async function calcularRuta() {
+            document.getElementById('estado').innerHTML = "🔄 Calculando ruta real...";
+            document.getElementById('estado').style.color = "orange";
+            document.getElementById('lista-instrucciones').innerHTML = '<h4>📋 Cargando instrucciones...</h4>';
+
+            let orig = obtenerCoordenadas(document.getElementById('origen').value);
+            let dest = obtenerCoordenadas(document.getElementById('destino').value);
+
+            // Limpiar mapa
+            if(rutaLinea) map.removeLayer(rutaLinea);
+            if(marcadorOrigen) map.removeLayer(marcadorOrigen);
+            if(marcadorDestino) map.removeLayer(marcadorDestino);
+
+            // Marcadores
+            marcadorOrigen = L.marker(orig, {title: 'Origen'}).addTo(map).bindPopup('ORIGEN');
+            marcadorDestino = L.marker(dest, {title: 'Destino'}).addTo(map).bindPopup('DESTINO');
+
+            try {
+                // === CONEXIÓN AL GPS REAL (MODO CAMIÓN) ===
+                let evitar = tipoRuta === 'libre' ? '&avoid=toll' : '';
+                let url = `https://routing.openstreetmap.de/routed-truck/route/v1/driving/${orig[1]},${orig[0]};${dest[1]},${dest[0]}?overview=full&geometries=geojson&steps=true${evitar}`;
+                
+                let res = await fetch(url);
+                let data = await res.json();
+
+                if(data.code === "Ok") {
+                    // Dibujar ruta real
+                    rutaLinea = L.geoJSON(data.routes[0].geometry, {
+                        color: 'blue',
+                        weight: 6,
+                        opacity: 0.7
+                    }).addTo(map);
+
+                    // DATOS REALES
+                    let distancia = (data.routes[0].distance / 1000).toFixed(1);
+                    let duracionSeg = data.routes[0].duration;
+                    let horas = Math.floor(duracionSeg / 3600);
+                    let mins = Math.round((duracionSeg % 3600) / 60);
+                    let combustible = Math.round(distancia * 1.3);
+                    
+                    // PEAJES
+                    let precioPeajes = 0;
+                    if(tipoRuta === 'autopista') {
+                        let casetas = Math.round(distancia / 120);
+                        precioPeajes = casetas * 220;
+                    }
+
+                    // ACTUALIZAR PANTALLA
+                    document.getElementById('km').textContent = distancia + " km";
+                    document.getElementById('tiempo').textContent = `${horas}h ${mins}m`;
+                    document.getElementById('diesel').textContent = combustible + " L";
+                    document.getElementById('costop').textContent = "$ " + precioPeajes.toLocaleString('es-MX');
+
+                    // === GENERAR LISTA DE INSTRUCCIONES ===
+                    let pasos = data.routes[0].legs[0].steps;
+                    let html = '<h4>📋 Instrucciones Paso a Paso</h4>';
+                    
+                    pasos.forEach((paso, index) => {
+                        let dist = paso.distance > 1000 
+                            ? (paso.distance / 1000).toFixed(1) + ' km' 
+                            : Math.round(paso.distance) + ' m';
+
+                        let instruccion = paso.instruction || 'Continuar';
+                        let icono = getIcono(instruccion);
+
+                        html += `
+                            <div class="paso">
+                                <span class="icono">${icono}</span>
+                                <div>
+                                    <strong>${index+1}. ${instruccion}</strong><br>
+                                    <small style="color:#666">${dist}</small>
+                                </div>
+                            </div>
+                        `;
+                    });
+
+                    html += `<div class="paso" style="color:green; font-weight:bold;"><span class="icono">🏁</span> ¡Ha llegado a su destino!</div>`;
+                    
+                    document.getElementById('lista-instrucciones').innerHTML = html;
+                    document.getElementById('estado').innerHTML = "✅ Ruta Real Lista";
+                    document.getElementById('estado').style.color = "green";
+
+                } else {
+                    throw new Error("Modo manual");
+                }
+
+            } catch (e) {
+                // === SI FALLA INTERNET, USAR MODO SIMULACION ===
+                rutaLinea = L.polyline([orig, dest], {color:'red', weight:6, dashArray:'10,10'}).addTo(map);
+                
+                document.getElementById('lista-instrucciones').innerHTML = `
+                    <h4>📋 Resumen</h4>
+                    <p style="font-size:12px;">Ruta directa calculada. Para ver instrucciones detalladas verifique su conexión.</p>
+                `;
+                document.getElementById('estado').innerHTML = "⚠️ Modo Simulación";
+                document.getElementById('estado').style.color = "red";
+            }
+
+            map.fitBounds(rutaLinea.getBounds());
+        }
+
+        window.onload = calcularRuta;
+
+    </script>
+</body>
